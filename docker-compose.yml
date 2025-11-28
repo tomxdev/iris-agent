@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  # CLI Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: iris-agent-app
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
+      - REDIS_URL=redis://redis:6379
+      - QDRANT_URL=http://qdrant:6333
+    volumes:
+      - ./reports:/app/reports
+    depends_on:
+      - redis
+      - qdrant
+    stdin_open: true
+    tty: true
+
+  # Webhook Server (production mode)
+  webhook:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: iris-agent-webhook
+    command: gunicorn -w 2 -b 0.0.0.0:8080 webhook_server:app
+    ports:
+      - "${WEBHOOK_PORT:-8080}:8080"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
+      - REDIS_URL=redis://redis:6379
+      - QDRANT_URL=http://qdrant:6333
+      # Datadog
+      - DATADOG_ENABLED=${DATADOG_ENABLED:-false}
+      - DATADOG_API_KEY=${DATADOG_API_KEY:-}
+      - DATADOG_APP_KEY=${DATADOG_APP_KEY:-}
+      # Prometheus
+      - PROMETHEUS_ENABLED=${PROMETHEUS_ENABLED:-false}
+      - PROMETHEUS_URL=${PROMETHEUS_URL:-}
+      # Elasticsearch
+      - ELASTICSEARCH_ENABLED=${ELASTICSEARCH_ENABLED:-false}
+      - ELASTICSEARCH_URL=${ELASTICSEARCH_URL:-}
+      # GitHub
+      - GITHUB_ENABLED=${GITHUB_ENABLED:-false}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - GITHUB_ORG=${GITHUB_ORG:-}
+      # Slack notifications
+      - SLACK_ENABLED=${SLACK_ENABLED:-false}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
+    volumes:
+      - ./reports:/app/reports
+    depends_on:
+      - redis
+      - qdrant
+    restart: unless-stopped
+
+  # Cache
+  redis:
+    image: redis:7-alpine
+    container_name: iris-agent-redis
+    ports:
+      # Default maps to a random available port to avoid conflicts; set REDIS_PORT to pin it.
+      - "${REDIS_PORT:-0}:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+
+  # Vector database
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: iris-agent-qdrant
+    ports:
+      # Default maps to random available ports to avoid conflicts; set QDRANT_PORT/QDRANT_GRPC_PORT to pin them.
+      - "${QDRANT_PORT:-0}:6333"
+      - "${QDRANT_GRPC_PORT:-0}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__GRPC_PORT=6334
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  qdrant_data:
